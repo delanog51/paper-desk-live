@@ -33,7 +33,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,SF
 <script>
 "use strict";
 var GLOW="0 0 6px rgba(45,224,165,.55)";
-var PITCH=36,CARD_H=33,HEAD_H=26,FOOT_H=40,NROWS=6,POLL_MS=3000,LIVE_MS=10000;
+var PITCH=36,CARD_H=33,HEAD_H=26,FOOT_H=40,NROWS=6,POLL_MS=3000,LIVE_MS=10000,DATA_STALE_SEC=180;
 var ROLE_OF={G1:"GUARD",G2:"BUNDLE",G3:"WHALE",G4:"HEAT",X:"BRAIN"};
 var D=null,lastOk=0,lastTry=0,errs=0,seeded=false,firstSeen={},seen={},sessionNew=0;
 var html={};
@@ -79,7 +79,7 @@ function render(){
   var INC=D.inc.slice(0,100),LOG=D.log.slice(0,40),CL=D.cl,OP=D.op;
   var src=D.sw.src||{};
   var ageData=Math.max(0,Math.round((t-Date.parse(D.genIso))/1000));
-  var live=lastOk>0&&(t-lastOk)<LIVE_MS&&ageData<=60;
+  var live=lastOk>0&&(t-lastOk)<LIVE_MS&&ageData<=DATA_STALE_SEC;
   var pnl=D.st.realized,pnlPos=pnl>=0;
   var lastCl=CL.length?CL[CL.length-1]:null;
 
@@ -247,13 +247,13 @@ var polling=false;
 function poll(){
   if(polling)return;polling=true;lastTry=nowMs();
   var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},8000);
-  fetch("/data.json",{cache:"no-store",signal:ctl.signal}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json()}).then(function(j){
+  fetch("data.json?_="+Date.now(),{cache:"no-store",signal:ctl.signal}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json()}).then(function(j){
     clearTimeout(to);D=j;lastOk=nowMs();errs=0;track();render();tickText();
   }).catch(function(){clearTimeout(to);errs++;render();tickText()}).then(function(){polling=false});
 }
 poll();setInterval(poll,POLL_MS);
 setInterval(function(){ // 1s: clock + LIVE/STALE flip; re-render only changes the DOM when something differs
-  var wasLive=html._live;var live=lastOk>0&&(nowMs()-lastOk)<LIVE_MS;
+  var wasLive=html._live;var live=lastOk>0&&(nowMs()-lastOk)<LIVE_MS&&D&&(nowMs()-Date.parse(D.genIso))<=DATA_STALE_SEC*1000;
   if(wasLive!==live){html._live=live;render()}
   tickText();
 },1000);
