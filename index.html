@@ -132,9 +132,9 @@ function render(){
   var newKills=0;
   var gates=[
    {k:"G1",title:"1 Rug",sub:"mint · LP",li:7,si:8,fr:function(r){return num(r[15])>=0?num(r[15])/100:null}},
-   {k:"G2",title:"2 Bundle",sub:"top10 ≤ 30%",li:9,si:10,fr:function(r){return num(r[16])>=0?Math.min(1,num(r[16])/100):null}},
-   {k:"G3",title:"3 Whales",sub:"1+ smart in",li:11,si:12,fr:function(r){return num(r[17])>=0?Math.min(1,num(r[17])/1):null}},
-   {k:"G4",title:"4 Heat",sub:"vol ×3 · 5m",li:13,si:14,fr:function(r){return num(r[18])>=0?Math.min(1,num(r[18])/6):null}}];
+   {k:"G2",title:"2 Bundle",sub:"top10 ≤ 45%",li:9,si:10,fr:function(r){return num(r[16])>=0?Math.min(1,num(r[16])/100):null}},
+   {k:"G3",title:"3 Whales",sub:"smart · BNB skip",li:11,si:12,fr:function(r){return num(r[17])>=0?Math.min(1,num(r[17])/1):null}},
+   {k:"G4",title:"4 Heat",sub:"vol ×1.5 · 5m",li:13,si:14,fr:function(r){return num(r[18])>=0?Math.min(1,num(r[18])/6):null}}];
   var coinCol="",gateCols=["","","",""];
   for(var i=0;i<NR;i++){
     var r=rows[i];
