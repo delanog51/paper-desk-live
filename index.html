@@ -33,7 +33,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,SF
 <script>
 "use strict";
 var GLOW="0 0 6px rgba(45,224,165,.55)";
-var PITCH=36,CARD_H=33,HEAD_H=26,FOOT_H=40,NROWS=6,POLL_MS=8000,LIVE_MS=30000;
+var PITCH=36,CARD_H=33,HEAD_H=26,FOOT_H=40,NROWS=6,POLL_MS=3000,LIVE_MS=10000;
 var ROLE_OF={G1:"GUARD",G2:"BUNDLE",G3:"WHALE",G4:"HEAT",X:"BRAIN"};
 var D=null,lastOk=0,lastTry=0,errs=0,seeded=false,firstSeen={},seen={},sessionNew=0;
 var html={};
@@ -79,7 +79,7 @@ function render(){
   var INC=D.inc.slice(0,100),LOG=D.log.slice(0,40),CL=D.cl,OP=D.op;
   var src=D.sw.src||{};
   var ageData=Math.max(0,Math.round((t-Date.parse(D.genIso))/1000));
-  var live=lastOk>0&&(t-lastOk)<LIVE_MS&&ageData<=180;
+  var live=lastOk>0&&(t-lastOk)<LIVE_MS&&ageData<=60;
   var pnl=D.st.realized,pnlPos=pnl>=0;
   var lastCl=CL.length?CL[CL.length-1]:null;
 
@@ -202,7 +202,7 @@ function render(){
     '<span style="color:var(--faint)">levels</span><span style="text-align:right;color:var(--faint)">no data</span><span style="color:var(--faint)">avg fill</span><span style="text-align:right;color:'+(lastBuy&&lastBuy[1]!==null?"var(--text)":"var(--faint)")+'">'+(lastBuy&&lastBuy[1]!==null?"$"+sig(num(lastBuy[1])):"no data")+'</span>'+
     '<span style="color:var(--faint)">filled</span><span style="text-align:right;color:'+(lastBuy?"var(--teal)":"var(--faint)")+'">'+(lastBuy?"$"+num(lastBuy[lbOpen?2:7]).toFixed(2):"no data")+'</span><span style="color:var(--faint)">slip</span><span style="text-align:right;color:var(--faint)">no data</span></div>'+
     '<div style="width:42%;flex-shrink:0;border-radius:4px;border:1px dashed var(--line2);display:flex;align-items:center;justify-content:center;text-align:center;font-size:6px;color:var(--faint);padding:2px">price / size ladder: no order book (paper fills only)</div></div>'+
-    '<div style="font-size:6px;color:var(--faint);margin-top:4px;line-height:1.4">ticket $'+D.sw.ticket+' flat. '+(D.sw.xsrc?"X check runs via a 5-min routine (BRAIN waits up to 6 min): "+(D.sw.xp===null?"no data":D.sw.xp)+" pending, "+(D.sw.xv===null?"no data":D.sw.xv)+" verdicts. ":"X search has no source, so 4-GO coins end SKIP · no data. ")+D.sw.nodata+' coins skipped for no data so far.</div>');
+    '<div style="font-size:6px;color:var(--faint);margin-top:4px;line-height:1.4">ticket $'+D.sw.ticket+' flat. '+(D.sw.xsrc?"X check runs via a 5-min routine (BRAIN waits up to 6 min; no answer in time = paper buy, an X SKIP still blocks): "+(D.sw.xp===null?"no data":D.sw.xp)+" pending, "+(D.sw.xv===null?"no data":D.sw.xv)+" verdicts. ":"X search has no source, so 4-GO coins are bought on timeout (6 min) unless X says SKIP. ")+D.sw.nodata+' coins skipped for no data so far.</div>');
   setHtml("row3",m3+m4);
 
   /* row 4: wallet + live position */
@@ -247,7 +247,7 @@ var polling=false;
 function poll(){
   if(polling)return;polling=true;lastTry=nowMs();
   var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},8000);
-  fetch("data.json?_="+Date.now(),{cache:"no-store",signal:ctl.signal}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json()}).then(function(j){
+  fetch("/data.json",{cache:"no-store",signal:ctl.signal}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json()}).then(function(j){
     clearTimeout(to);D=j;lastOk=nowMs();errs=0;track();render();tickText();
   }).catch(function(){clearTimeout(to);errs++;render();tickText()}).then(function(){polling=false});
 }
