@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Grok Bot Flow · paper desk</title>
+<style>
+:root{--bg:#05080a;--card:#070d10;--card2:#0a1216;--line:#12302a;--line2:#0f2420;--text:#d7e2e8;--dim:#7b8b95;--faint:#46535c;--teal:#2de0a5;--tealDim:#0b2c24;--red:#ff4d5e;--redDim:#2a0f15;--amber:#ffb340;--raw:#4a6573}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:9px;min-height:100vh}
+#app{max-width:640px;margin:0 auto;padding:5px;display:flex;flex-direction:column;gap:5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;min-width:0;overflow:hidden}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px}
+.ct{font-size:7px;letter-spacing:.7px;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.cr{font-size:6.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g2{display:grid;gap:5px}
+.gbScroll{scrollbar-width:none;-ms-overflow-style:none;overflow-y:auto;overflow-x:hidden}
+.gbScroll::-webkit-scrollbar{display:none}
+.pill{font-size:8px;padding:2px 6px;border-radius:999px;white-space:nowrap}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@keyframes gbSlide{from{transform:translateY(-8px);opacity:0;background:#0f3a2f}to{transform:none;opacity:1}}
+@keyframes gbPulseRed{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(255,77,94,.7)}50%{opacity:.5;box-shadow:0 0 0 4px rgba(255,77,94,0)}}
+@keyframes gbPulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes gbFlash{from{background:#5a1822}to{background:#2a0f15}}
+@keyframes gbDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes gbGrow{from{transform:scaleY(.05)}to{transform:scaleY(1)}}
+@keyframes gbPillOnce{0%{opacity:0;transform:scale(.6)}6%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+</style></head>
+<body><div id="app">
+<div id="hdr"></div><div id="row1" class="g2" style="grid-template-columns:35fr 65fr"></div><div id="inc"></div>
+<div id="row3" class="g2" style="grid-template-columns:58fr 42fr"></div><div id="row4" class="g2" style="grid-template-columns:58fr 42fr"></div><div id="foot"></div>
+</div>
+<script>
+"use strict";
+var GLOW="0 0 6px rgba(45,224,165,.55)";
+var PITCH=36,CARD_H=33,HEAD_H=26,FOOT_H=40,NROWS=6,POLL_MS=3000,LIVE_MS=10000,DATA_STALE_SEC=180;
+var ROLE_OF={G1:"GUARD",G2:"BUNDLE",G3:"WHALE",G4:"HEAT",X:"BRAIN"};
+var D=null,lastOk=0,lastTry=0,errs=0,seeded=false,firstSeen={},seen={},sessionNew=0;
+var html={};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function nf(x){return Number(x).toLocaleString("en-US")}
+function sUsd(x,d){d=d==null?2:d;return(x>=0?"+":"-")+"$"+Math.abs(x).toFixed(d)}
+function sPct(x){return(x>=0?"+":"")+(Math.abs(x)>=100?x.toFixed(0):x.toFixed(1))+"%"}
+function sig(x){return x===0?"0":x<0.001?x.toExponential(2):String(Number(x.toPrecision(3)))}
+function num(x){return Number(x)}
+function ctag(c){c=String(c||"SOL");var b=c==="BNB";return '<span style="font-size:4.5px;font-weight:700;padding:0 2px;margin-left:2px;border-radius:2px;border:1px solid '+(b?"#ffb340":"#46535c")+';color:'+(b?"#ffb340":"var(--dim)")+';vertical-align:middle;flex-shrink:0">'+esc(c)+'</span>'}
+function nowMs(){return Date.now()}
+function etClock(ms){return new Date(ms).toLocaleTimeString("en-GB",{timeZone:"America/Toronto",hour12:false})}
+function anim(name,dur,t0){ // run an animation once; resume mid-way if the section re-renders
+  if(!t0)return"";var el=(nowMs()-t0)/1000;if(el>dur)return"";
+  return "animation:"+name+" "+dur+"s ease-out both;animation-delay:-"+el.toFixed(2)+"s;";
+}
+function card(title,right,body,extra){return '<div class="card" style="'+(extra||"")+'"><div class="ch"><div class="ct">'+title+'</div>'+(right?'<div class="cr">'+right+'</div>':"")+'</div>'+body+'</div>'}
+function pill(t,fg,bg,bd){return '<span class="pill" style="background:'+bg+';color:'+fg+';border:1px solid '+bd+'">'+esc(t)+'</span>'}
+function setHtml(id,h){
+  if(html[id]===h)return;html[id]=h;
+  var el=document.getElementById(id);
+  var sc=Array.prototype.map.call(el.querySelectorAll(".gbScroll"),function(e){return e.scrollTop});
+  el.innerHTML=h;
+  Array.prototype.forEach.call(el.querySelectorAll(".gbScroll"),function(e,i){e.scrollTop=sc[i]||0});
+}
+function logKeys(){ // key = time|agent|text with an occurrence index so repeated identical lines stay distinct
+  var cnt={};return D.log.map(function(l){var k=l[0]+"|"+l[2]+"|"+l[3];cnt[k]=(cnt[k]||0)+1;return k+"#"+cnt[k]});
+}
+function track(){ // genuinely-new detection: anything not in the first payload and not seen in an earlier poll
+  var t=nowMs(),keys=[];
+  logKeys().forEach(function(k){keys.push("L:"+k)});
+  D.inc.forEach(function(r){var k="C:"+r[0]+"|"+r[1]+"|"+r[19];keys.push(k);if(r[2]==="k")keys.push("K:"+r[0]+"|"+r[1]+"|"+r[19])});
+  keys.forEach(function(k){
+    if(seen[k])return;seen[k]=1;
+    if(seeded){firstSeen[k]=t;if(k.charAt(0)==="L")sessionNew++}
+  });
+  seeded=true;
+}
+
+function render(){
+  if(!D){setHtml("hdr",'<div class="card" style="color:#7b8b95;font-size:9px">connecting to the desk…</div>');return}
+  var t=nowMs();
+  var INC=D.inc.slice(0,100),LOG=D.log.slice(0,40),CL=D.cl,OP=D.op;
+  var src=D.sw.src||{};
+  var ageData=Math.max(0,Math.round((t-Date.parse(D.genIso))/1000));
+  var live=lastOk>0&&(t-lastOk)<LIVE_MS&&ageData<=DATA_STALE_SEC;
+  var pnl=D.st.realized,pnlPos=pnl>=0;
+  var lastCl=CL.length?CL[CL.length-1]:null;
+
+  /* header */
+  var pollAge=lastOk?(t-lastOk):LIVE_MS*2;
+  setHtml("hdr",'<div class="card" style="padding:5px 7px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;border-radius:8px">'+
+   '<div style="display:flex;align-items:center;gap:5px;min-width:0"><div style="width:9px;height:9px;border-radius:3px;background:linear-gradient(135deg,#2de0a5,#0b7a5a);box-shadow:'+GLOW+';flex-shrink:0"></div><div style="font-size:10.5px;font-weight:600;white-space:nowrap">Grok Bot Flow</div><div style="font-size:8px;color:var(--faint);white-space:nowrap">/ risk-matrix-24h</div></div>'+
+   '<div style="display:flex;align-items:center;gap:4px"><span style="width:6px;height:6px;border-radius:6px;background:'+(live?"var(--red)":"var(--amber)")+';'+(live?"animation:gbPulseRed 1.3s infinite":"")+'"></span><span style="font-size:8px;color:'+(live?"var(--red)":"var(--amber)")+';letter-spacing:.5px">'+(live?"LIVE":"STALE")+'</span><span id="clock" style="font-size:9px;color:#fff">'+etClock(t)+'</span><span style="font-size:7.5px;color:var(--faint)">/ 24h</span></div>'+
+   '<div style="display:flex;align-items:center;gap:4px">'+pill(D.st.wins+"W · "+D.st.losses+"L","var(--text)","var(--card2)","var(--line)")+pill("PnL "+sUsd(pnl),pnlPos?"var(--teal)":"var(--red)","transparent",pnlPos?"var(--teal)":"var(--red)")+'<span style="font-size:8px;font-weight:700;padding:2px 8px;border-radius:5px;background:var(--teal);color:#04130d;white-space:nowrap;box-shadow:'+GLOW+'">PAPER</span></div></div>'+
+   '<div style="height:2px;background:var(--line2);border-radius:2px;margin-top:3px;overflow:hidden" title="time since last poll"><div id="pbar" style="width:'+Math.min(100,pollAge/LIVE_MS*100).toFixed(0)+'%;height:100%;background:'+(live?"var(--teal)":"var(--amber)")+'"></div></div>');
+
+  /* row 1 left: new pairs */
+  var ikT=D.ik.t,ikc=D.ik.c.slice(-12),ikOff=12-ikc.length,ikMax=1;
+  ikc.forEach(function(r){ikMax=Math.max(ikMax,num(r[1]))});
+  var ikLast=ikc.length?ikc[ikc.length-1]:null;
+  var seenTot=(D.fn.seen_u!=null?D.fn.seen_u:(D.fn.seen!=null?D.fn.seen:D.fn.scouted)),bigNum=ikT?ikT.raw:seenTot;
+  var bars="";
+  for(var i=0;i<12;i++){
+    var r=ikc[i-ikOff];
+    if(!r){bars+='<rect x="'+(i*10+1)+'" y="21" width="8" height="1" fill="#0f2420"/>';continue}
+    var hh=function(v){return v<=0?0.8:Math.max(1.5,v/ikMax*20)};
+    bars+='<rect x="'+(i*10+.5)+'" y="'+(22-hh(num(r[1])))+'" width="2.8" height="'+hh(num(r[1]))+'" fill="#4a6573"/>'+
+          '<rect x="'+(i*10+3.5)+'" y="'+(22-hh(num(r[2])))+'" width="2.8" height="'+hh(num(r[2]))+'" fill="#ffb340"/>'+
+          '<rect x="'+(i*10+6.5)+'" y="'+(22-hh(num(r[3])))+'" width="2.8" height="'+hh(num(r[3]))+'" fill="#2de0a5"/>';
+  }
+  var left=card("new pairs · SOL + BNB","",
+   '<div style="display:flex;align-items:baseline;gap:4px"><div style="font-size:24px;font-weight:600;color:var(--teal);line-height:1;text-shadow:'+GLOW+'">'+nf(bigNum)+'</div>'+(ikLast?'<span style="font-size:6.5px;padding:1px 4px;border-radius:999px;background:var(--redDim);color:var(--red);border:1px solid var(--red)">+'+esc(ikLast[1])+'</span>':"")+'</div>'+
+   '<div style="font-size:7px;color:var(--dim);margin-top:1px">'+(ikT?"coin sightings today (the same coins are re-checked every minute)":"posted to gates (raw intake: no data)")+'</div>'+
+   '<svg viewBox="0 0 120 22" width="100%" height="22" preserveAspectRatio="none" style="display:block;margin:4px 0 2px">'+bars+'</svg>'+
+   '<div style="display:flex;gap:4px;font-size:5.5px;color:var(--faint);margin-bottom:2px"><span><span style="color:var(--raw)">■</span> raw</span><span><span style="color:var(--amber)">■</span> eligible</span><span><span style="color:var(--teal)">■</span> posted</span><span>per cycle</span></div>'+
+   '<div style="font-size:6.5px;color:var(--dim);line-height:1.45"><div>'+(ikT?ikT.el+" eligible · "+ikT.po+" posted · "+ikT.cycles+" cycles today":"SCOUT intake line not in swarm.log yet")+'</div><div>'+(D.rugs===null?"no data":D.rugs)+' skipped coins rugged later</div><div>'+(D.ik.ch?"today r/e/p · SOL "+D.ik.ch.sol.join("/")+" · BNB "+D.ik.ch.bsc.join("/"):"per-chain split: no data")+'</div></div>');
+
+  /* row 1 right: agent log */
+  var lk=logKeys();
+  var logHtml=LOG.length===0?'<div style="font-size:8px;color:var(--faint)">no data</div>':LOG.map(function(l,i){
+    var k=String(l[1]),hi=(k==="buy"||k==="tp"),t0=firstSeen["L:"+lk[i]],isNew=!!t0&&(t-t0)<8000;
+    var col=(k==="buy"||k==="tp")?"#2de0a5":(k==="nogo"||k==="loss")?"#ff4d5e":(k==="skip"||k==="sys")?"#ffb340":k==="pass"?"#3fae8c":"#7b8b95";
+    return '<div style="display:flex;gap:3px;flex-shrink:0;font-size:7.5px;line-height:1.3;padding:0 2px;border-radius:3px;background:'+(hi?"var(--tealDim)":"transparent")+';'+(isNew?anim("gbSlide",0.45,t0):"")+'">'+
+      '<span style="color:'+(t0?"var(--teal)":"var(--faint)")+';flex-shrink:0">'+esc(l[0])+'</span><span style="color:var(--dim);flex-shrink:0;width:30px">'+esc(String(l[2]).slice(0,6))+'</span><span class="ell" style="color:'+col+'">'+esc(l[3])+'</span></div>';
+  }).join("");
+  var right=card("Agent log",'<span><span style="color:'+(live?"var(--teal)":"var(--amber)")+'">●</span> 7 agents · guard '+esc(D.sw.guard||"no data")+'</span>',
+   '<div style="display:flex;gap:3px;margin-bottom:2px;align-items:center"><span style="width:5px;height:5px;border-radius:5px;background:#ff5f57"></span><span style="width:5px;height:5px;border-radius:5px;background:#febc2e"></span><span style="width:5px;height:5px;border-radius:5px;background:#28c840"></span><span class="ell" style="font-size:6px;color:var(--faint);margin-left:3px">last '+LOG.length+' swarm.log lines · newest on top</span></div>'+
+   '<div style="font-size:6.5px;margin-bottom:2px;display:flex;justify-content:space-between;gap:4px;white-space:nowrap"><span style="color:var(--text)">last update <span id="upd">'+esc(etClock(Date.parse(D.genIso)))+'</span> ET</span><span style="color:var(--faint)">polling every 3s · <span id="pollTxt"></span></span></div>'+
+   '<div class="gbScroll" style="height:68px;display:flex;flex-direction:column;gap:1px">'+logHtml+'</div>'+
+   '<div style="font-size:5.5px;color:'+(sessionNew>0?"var(--teal)":"var(--faint)")+';margin-top:1px">'+(sessionNew>0?sessionNew+" new line"+(sessionNew===1?"":"s")+" since you opened this page":"no new lines since you opened this page")+'</div>');
+  setHtml("row1",left+right);
+
+  /* incoming coins + gates */
+  var rows=INC,NR=Math.max(NROWS,rows.length);
+  var newKills=0;
+  var gates=[
+   {k:"G1",title:"1 Rug",sub:"mint · LP",li:7,si:8,fr:function(r){return num(r[15])>=0?num(r[15])/100:null}},
+   {k:"G2",title:"2 Bundle",sub:"top10 ≤ 45%",li:9,si:10,fr:function(r){return num(r[16])>=0?Math.min(1,num(r[16])/100):null}},
+   {k:"G3",title:"3 Whales",sub:"smart · BNB skip",li:11,si:12,fr:function(r){return num(r[17])>=0?Math.min(1,num(r[17])/1):null}},
+   {k:"G4",title:"4 Heat",sub:"vol ×1.5 · 5m",li:13,si:14,fr:function(r){return num(r[18])>=0?Math.min(1,num(r[18])/6):null}}];
+  var coinCol="",gateCols=["","","",""];
+  for(var i=0;i<NR;i++){
+    var r=rows[i];
+    if(!r){
+      coinCol+='<div style="height:'+CARD_H+'px;margin-bottom:'+(PITCH-CARD_H)+'px;border-radius:6px;border:1px dashed var(--line2);display:flex;align-items:center;justify-content:center;font-size:6px;color:var(--faint)">'+(i===rows.length?"waiting for next SCOUT cycle":"")+'</div>';
+      for(var g=0;g<4;g++)gateCols[g]+='<div style="height:'+CARD_H+'px;margin-bottom:'+(PITCH-CARD_H)+'px;border-radius:5px;border:1px dashed var(--line2);flex-shrink:0"></div>';
+      continue;
+    }
+    var ck=r[0]+"|"+r[1]+"|"+r[19],tc=firstSeen["C:"+ck],tk=firstSeen["K:"+ck];
+    var st=String(r[2]),filt=st==="f",killed=st==="k",bought=st==="b",skipped=st==="s",pending=st==="p";
+    if(killed&&tk&&(t-tk)<8000)newKills++;
+    var accent=bought?"#2de0a5":killed?"#ff4d5e":(skipped||pending)?"#ffb340":"#46535c";
+    var badge=filt?"FILTERED · "+r[4]:bought?"BUY":killed?"KILLED · "+r[3]:skipped?"SKIP · "+r[3]:"SCAN";
+    var pips=[r[8],r[10],r[12],r[14]].map(function(p){return '<span style="width:5px;height:2.5px;border-radius:1px;background:'+(p==="o"?"#2de0a5":p==="f"?"#ff4d5e":"#12302a")+'"></span>'}).join("");
+    coinCol+='<div style="height:'+CARD_H+'px;margin-bottom:'+(PITCH-CARD_H)+'px;border-radius:6px;border:1px solid '+(bought?"#2de0a5":filt?"#0f2420":"#12302a")+';background:'+(bought?"var(--tealDim)":filt?"var(--card)":"var(--card2)")+';padding:3px 4px;display:flex;gap:4px;align-items:center;'+(filt?"opacity:.6;":"")+(bought?"box-shadow:"+GLOW+";":"")+(tc?anim("gbSlide",0.45,tc):"")+'">'+
+      '<div style="width:14px;height:14px;border-radius:14px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:7.5px;font-weight:700;color:'+accent+';border:1px solid '+accent+';background:var(--card)">'+esc(Array.from(String(r[1]))[0].toUpperCase())+'</div>'+
+      '<div style="min-width:0;flex:1"><div style="display:flex;align-items:center;justify-content:space-between;gap:2px"><span style="display:flex;align-items:center;min-width:0"><span class="ell" style="font-size:8px;font-weight:600;color:'+(killed?"var(--red)":filt?"var(--dim)":"var(--text)")+';text-decoration:'+(killed?"line-through":"none")+'">$'+esc(r[1])+'</span>'+ctag(r[24])+'</span><span style="font-size:5.5px;padding:0 3px;border-radius:3px;border:1px solid '+accent+';color:'+accent+';white-space:nowrap;flex-shrink:1;min-width:0;max-width:64%;overflow:hidden;text-overflow:ellipsis;background:'+(killed?"var(--redDim)":"transparent")+'">'+esc(badge)+'</span></div>'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:2px;margin-top:1px"><span class="ell" style="font-size:6px;color:'+(killed?"var(--red)":"var(--dim)")+'">'+esc(filt?String(r[0]).slice(0,5)+" · "+(num(r[6])>=0?r[6]+"m":"age ?")+" · "+(r[5]||"liq ?")+(r[23]?" · "+String(r[23]).replace(/_/g," "):""):String(r[0]).slice(0,5)+" · "+(String(r[4])||"—"))+'</span><span style="display:inline-flex;gap:1.5px;flex-shrink:0">'+pips+'</span></div></div></div>';
+    gates.forEach(function(gt,g){
+      var label=String(r[gt.li]),state=String(r[gt.si]),fr=gt.fr(r);
+      var base='height:'+CARD_H+'px;margin-bottom:'+(PITCH-CARD_H)+'px;border-radius:5px;position:relative;flex-shrink:0;z-index:'+(40-i)+';';
+      if(label===""&&state==="n"){gateCols[g]+='<div style="'+base+'border:1px dashed var(--line2)"></div>';return}
+      var bad=state==="f",good=state==="o";
+      var isNK=killed&&String(r[3])===gt.k&&tk&&(t-tk)<8000;
+      gateCols[g]+='<div style="'+base+'border:1px solid '+(bad?"var(--red)":"var(--line)")+';background:'+(bad?"var(--redDim)":"transparent")+';padding:4px 3px;'+(isNK?anim("gbFlash",1.2,tk):"")+'">'+
+       '<div class="ell" style="font-size:6px;color:'+(bad?"var(--red)":good?"var(--teal)":"var(--dim)")+'">'+esc(label)+'</div>'+
+       (fr!==null?'<div style="height:3px;background:var(--line2);border-radius:2px;margin-top:4px;overflow:hidden"><div style="width:'+Math.max(2,fr*100)+'%;height:100%;background:'+(bad?"var(--red)":"var(--teal)")+'"></div></div>':"")+
+       (isNK&&anim("gbPillOnce",7,tk)?'<div style="position:absolute;right:1px;bottom:-3px;z-index:3;display:flex;align-items:flex-start;pointer-events:none;'+anim("gbPillOnce",7,tk)+'"><span style="font-size:5.5px;padding:1px 3px;border-radius:3px;background:#1b0b10;border:1px solid var(--red);color:var(--red);white-space:nowrap;margin-right:1px;margin-top:5px">'+(ROLE_OF[gt.k]||"agent").toLowerCase()+' · killed</span><svg width="8" height="9" viewBox="0 0 8 9"><path d="M0 0 L7 4 L3.5 5 L2.5 8.5 Z" fill="#fff" stroke="#000" stroke-width="0.4"/></svg></div>':"")+'</div>';
+    });
+  }
+  var nFilt=rows.filter(function(r){return String(r[2])==='f'}).length,nCoinsNew=0;rows.forEach(function(r){var tc=firstSeen["C:"+r[0]+"|"+r[1]+"|"+r[19]];if(tc)nCoinsNew++});
+  var kills=D.kl,hists=D.hist;
+  function hist(v){var max=1;v.forEach(function(x){max=Math.max(max,x)});var w=60,h=14,bw=w/v.length,o="";v.forEach(function(x,i){var bh=x===0?1:Math.max(2.5,x/max*(h-1));o+='<rect x="'+(i*bw+.5)+'" y="'+(h-bh)+'" width="'+(bw-1)+'" height="'+bh+'" fill="'+(x===0?"#12302a":"#ff4d5e")+'"/>'});return '<svg viewBox="0 0 '+w+' '+h+'" width="100%" height="14" preserveAspectRatio="none" style="display:block">'+o+'</svg>'}
+  var hdrCells=gates.map(function(g){return '<div style="height:'+HEAD_H+'px;display:flex;flex-direction:column;justify-content:center;text-align:center;border:1px solid var(--line);border-bottom:none;border-radius:6px 6px 0 0;background:var(--card);min-width:0"><div style="font-size:7.5px;color:var(--text);white-space:nowrap">'+g.title+'</div><div style="font-size:5.5px;color:var(--faint);white-space:nowrap">'+g.sub+'</div></div>'}).join("");
+  var colCells=gates.map(function(g,i){return '<div style="border:1px solid var(--line);border-top:none;border-bottom:none;padding:0 2px;min-width:0;background:var(--card)">'+gateCols[i]+'</div>'}).join("");
+  var ftCells=gates.map(function(g){var kc=kills[g.k]||0,kk=D.klc||{},ks=(kk.sol||{})[g.k]||0,kb=(kk.bsc||{})[g.k]||0;return '<div style="height:'+FOOT_H+'px;border:1px solid var(--line);border-top:none;border-radius:0 0 6px 6px;padding:0 2px 2px;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;background:var(--card)"><div style="font-size:10px;font-weight:600;color:'+(kc>0?"var(--red)":"var(--faint)")+';line-height:1.1;text-align:center">'+kc+'<span style="font-size:5.5px;font-weight:400;color:var(--faint)"> killed</span></div><div style="font-size:5px;color:var(--faint);text-align:center;white-space:nowrap">SOL '+ks+' · BNB '+kb+'</div>'+hist(hists[g.k]||[])+'</div>'}).join("");
+  var passPct=seenTot>0?(100*D.fn.buy/seenTot).toFixed(2):"0.00";
+  var fnSteps=[[seenTot,"seen"],[D.fn.posted!=null?D.fn.posted:D.fn.scouted,"posted"],[D.fn.g1,"G1 ok"],[D.fn.g2,"G2 ok"],[D.fn.g3,"G3 ok"],[D.fn.g4,"G4 ok"],[D.fn.buy,"BUY"]];
+  var funnel='<div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--line)"><div style="font-size:8.5px;margin-bottom:3px"><span>'+nf(seenTot)+(D.fn.seen_u!=null?' new coins seen since reset':' coins seen')+'</span><span style="color:var(--faint)"> → </span><span style="color:var(--dim)">'+passPct+'% of seen coins bought'+'</span><span style="color:var(--faint)"> → </span><span style="color:var(--teal);text-shadow:'+GLOW+'">'+D.fn.buy+' made it to Buy</span></div><div style="display:flex;gap:2px">'+
+    fnSteps.map(function(f,i){var last=i===fnSteps.length-1;return '<div style="flex:1;min-width:0;text-align:center;padding:1px 0;border-radius:3px;background:'+(last?"var(--tealDim)":"var(--card2)")+';border:1px solid '+(last?"var(--teal)":"var(--line)")+'"><div style="font-size:8px;color:'+(last?"var(--teal)":"var(--text)")+'">'+f[0]+'</div><div style="font-size:5.5px;color:var(--faint)">'+f[1]+'</div></div>'}).join("")+'</div>'+(D.fn.four_go!=null?'<div style="font-size:6px;color:var(--faint);margin-top:2px">since reset: '+D.fn.four_go+' cleared all 4 gates → '+D.fn.buy+' bought, '+(D.fn.too_new||0)+' skipped as too young (under 3 min at SCOUT), '+Math.max(0,D.fn.brain_skip-(D.fn.too_new||0))+' other BRAIN skips (X check, no data, max open)</div>':'')+'</div>';
+  setHtml("inc",card("Incoming coins · 4 gates · fail one = killed",newKills>0?"▸ "+newKills+" kill"+(newKills===1?"":"s")+" just now":"live · every coin SCOUT sees ("+rows.length+" newest)",
+    '<div style="display:flex;gap:4px;align-items:flex-end"><div style="width:33%;flex-shrink:0;min-width:0;height:'+HEAD_H+'px;display:flex;flex-direction:column;justify-content:center"><div style="font-size:8px;color:var(--text)">Incoming coins</div><div style="font-size:6px;color:var(--faint)">newest on top</div></div><div style="flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px">'+hdrCells+'</div></div>'+
+    '<div class="gbScroll" style="max-height:'+(NROWS*PITCH)+'px"><div style="display:flex;gap:4px;align-items:flex-start"><div style="width:33%;flex-shrink:0;min-width:0">'+coinCol+'</div><div style="flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px">'+colCells+'</div></div></div>'+
+    '<div style="display:flex;gap:4px;align-items:flex-start"><div style="width:33%;flex-shrink:0;min-width:0;height:'+FOOT_H+'px;font-size:6px;color:var(--faint);line-height:1.35;padding-top:3px"><div>'+rows.length+' coins shown'+(nFilt>0?" · "+nFilt+" filtered":"")+(rows.length>NROWS?" · scroll ↕":"")+(nCoinsNew>0?" · "+nCoinsNew+" new":"")+'</div><div>smart wallets: SOL '+D.sw.wallets+' · BNB '+(D.sw.wb||0)+' (count only)</div></div><div style="flex:1;min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px">'+ftCells+'</div></div>'+funnel));
+
+  /* row 3 */
+  var NCOL=24,MXC=D.mx.cols;var pcs=D.st.ch||{};function pcr(c){return(pcs[c]&&pcs[c].realized)||0}function pcc(c){return(pcs[c]&&pcs[c].closed)||0}
+  function padv(a){var o=a.slice();while(o.length<NCOL)o.push(null);return o}
+  var mxRows=[
+   {label:"LP lock",vals:padv(D.mx.lp),ok:function(v){return v>=D.mx.lp_min},mg:function(v){return Math.min(1,Math.abs(v-D.mx.lp_min)/10)}},
+   {label:"top 10",vals:padv(D.mx.t10),ok:function(v){return v<=D.mx.t10_max},mg:function(v){return Math.min(1,Math.abs(v-D.mx.t10_max)/15)}},
+   {label:"dev",vals:padv(D.mx.dev),ok:function(v){return v<=D.mx.dev_max},mg:function(v){return Math.min(1,Math.abs(v-D.mx.dev_max)/5)}},
+   {label:"sell tax",vals:padv([]),ok:function(){return true},mg:function(){return 1}}];
+  var mxHtml=mxRows.map(function(m){
+    var known=0,pass=0;m.vals.forEach(function(v){if(v!==null){known++;if(m.ok(v))pass++}});
+    var cells=m.vals.map(function(v,k){return '<div title="'+esc((MXC[k]||"—")+": "+(v===null?"no data":v+"%"))+'" style="height:9px;border-radius:1.5px;background:'+(v===null?"var(--card2)":m.ok(v)?"#2de0a5":"#ff4d5e")+';opacity:'+(v===null?1:(0.45+0.55*m.mg(v)).toFixed(2))+(v!==null&&m.ok(v)?";box-shadow:0 0 3px rgba(45,224,165,.4)":"")+'"></div>'}).join("");
+    return '<div style="display:flex;align-items:center;gap:3px"><div style="width:26px;flex-shrink:0;font-size:6px;color:var(--dim)">'+m.label+'</div><div style="flex:1;min-width:0;display:grid;grid-template-columns:repeat('+NCOL+',minmax(0,1fr));gap:1px">'+cells+'</div><div style="width:20px;flex-shrink:0;text-align:right;font-size:6.5px;color:'+(known===0?"var(--faint)":pass===known?"var(--teal)":"var(--red)")+'">'+(known===0?"n/d":Math.round(100*pass/known)+"%")+'</div></div>';
+  }).join("");
+  var m3=card("Exit guard · risk matrix","guard loop every 15s",
+    '<div style="display:flex;flex-direction:column;gap:2px">'+mxHtml+'</div><div style="display:flex;align-items:baseline;gap:5px;margin-top:5px"><span style="font-size:15px;font-weight:600;color:var(--teal);line-height:1;text-shadow:'+GLOW+'">'+(D.chk===null?"no data":nf(D.chk))+'</span><span style="font-size:7px;color:var(--dim)">gate checks</span><span style="font-size:7px;color:var(--faint);margin-left:auto">'+(D.guarded===null?"no data":D.guarded)+' guarded</span></div>'+
+    '<div style="font-size:6px;color:var(--faint);margin-top:2px;line-height:1.35">last '+MXC.length+' coins that reached GUARD/BUNDLE · green pass, red fail, gray n/d. sell tax and honeypot values are not in the swarm log.</div>');
+  var lastBuy=OP.length?OP[OP.length-1]:CL.length?CL[CL.length-1]:null,lbOpen=OP.length>0;
+  var m4=card("Buy · order book","no order book",
+    '<div style="font-size:9px;font-weight:600;margin-bottom:3px;color:'+(lastBuy?"var(--text)":"var(--faint)")+'">'+(lastBuy?"$"+esc(lastBuy[0])+(lbOpen?" · open":" · closed"):"no swarm buys yet")+'</div><div style="display:flex;gap:4px"><div style="flex:1;min-width:0;display:grid;grid-template-columns:auto 1fr;gap:1px 5px;font-size:7px">'+
+    '<span style="color:var(--faint)">levels</span><span style="text-align:right;color:var(--faint)">no data</span><span style="color:var(--faint)">avg fill</span><span style="text-align:right;color:'+(lastBuy&&lastBuy[1]!==null?"var(--text)":"var(--faint)")+'">'+(lastBuy&&lastBuy[1]!==null?"$"+sig(num(lastBuy[1])):"no data")+'</span>'+
+    '<span style="color:var(--faint)">filled</span><span style="text-align:right;color:'+(lastBuy?"var(--teal)":"var(--faint)")+'">'+(lastBuy?"$"+num(lastBuy[lbOpen?2:7]).toFixed(2):"no data")+'</span><span style="color:var(--faint)">slip</span><span style="text-align:right;color:var(--faint)">no data</span></div>'+
+    '<div style="width:42%;flex-shrink:0;border-radius:4px;border:1px dashed var(--line2);display:flex;align-items:center;justify-content:center;text-align:center;font-size:6px;color:var(--faint);padding:2px">price / size ladder: no order book (paper fills only)</div></div>'+
+    '<div style="font-size:6px;color:var(--faint);margin-top:4px;line-height:1.4">ticket $'+D.sw.ticket+' flat. '+(D.sw.xsrc?"X check runs via a 5-min routine (BRAIN waits up to 4.5 min; no answer in time = paper buy, an X SKIP still blocks): "+(D.sw.xp===null?"no data":D.sw.xp)+" pending, "+(D.sw.xv===null?"no data":D.sw.xv)+" verdicts. ":"X search has no source, so 4-GO coins are bought on timeout (4.5 min) unless X says SKIP. ")+D.sw.nodata+' coins skipped for no data so far.</div>');
+  setHtml("row3",m3+m4);
+
+  /* row 4: wallet + live position */
+  var EW=170,EH=42,allEq=D.eq.concat(D.leg.eq),eMin=Math.min.apply(null,allEq)-4,eMax=Math.max.apply(null,allEq)+4;
+  function ex(i,len){return 3+(len<=1?1:i/(len-1))*(EW-6)}
+  function ey(v){return 4+(1-(v-eMin)/(eMax-eMin))*(EH-8)}
+  function path(a){return a.map(function(v,i){return(i===0?"M":"L")+ex(i,a.length).toFixed(1)+" "+ey(v).toFixed(1)}).join(" ")}
+  var swLine=D.eq.length===1?"M3 "+ey(D.eq[0]).toFixed(1)+" L"+(EW-3)+" "+ey(D.eq[0]).toFixed(1):path(D.eq);
+  var swArea=swLine+" L"+(EW-3)+" "+EH+" L3 "+EH+" Z";
+  var bal=D.st.balance,balStr=bal.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}).split(".");
+  var wal=card("Wallet","paper · swarm desk",
+    '<div style="display:flex;align-items:center;gap:4px"><div style="display:flex;align-items:baseline;flex:1;min-width:0"><span style="font-size:19px;font-weight:600;line-height:1;color:#fff;'+(pnlPos?"text-shadow:"+GLOW:"")+'">$'+balStr[0]+'</span><span style="font-size:9px;color:var(--dim)">.'+balStr[1]+'</span><span style="font-size:7px;padding:1px 4px;border-radius:999px;border:1px solid var(--teal);color:var(--teal);margin-left:4px;white-space:nowrap">'+D.st.multiple.toFixed(2)+'x</span></div>'+
+    '<div style="text-align:right"><div style="font-size:11px;font-weight:600;color:'+(lastCl?(num(lastCl[2])>=0?"var(--teal)":"var(--red)"):"var(--faint)")+'">'+(lastCl?sUsd(num(lastCl[2]),0):"no data")+'</div><div style="font-size:5.5px;color:var(--faint)">last swarm trade</div></div></div>'+
+    '<div style="font-size:7px;color:'+(pnlPos?"var(--teal)":"var(--red)")+';margin:2px 0 3px">'+sUsd(pnl)+' since start · SOL '+sUsd(pcr('sol'))+' · BNB '+sUsd(pcr('bsc'))+' · $'+nf(D.st.start)+' in</div>'+
+    '<svg viewBox="0 0 '+EW+' '+EH+'" width="100%" style="display:block;overflow:visible"><path d="'+path(D.leg.eq)+'" fill="none" stroke="#46535c" stroke-width="0.8" stroke-dasharray="2 2"/><path d="'+swArea+'" fill="#2de0a5" fill-opacity="0.12"/><path d="'+swLine+'" fill="none" stroke="#2de0a5" stroke-width="1.4" stroke-linejoin="round" style="filter:drop-shadow(0 0 2px #2de0a5)"/><circle cx="'+(EW-3)+'" cy="'+ey(D.eq[D.eq.length-1]).toFixed(1)+'" r="2" fill="#2de0a5" style="animation:gbPulse 1.4s infinite"/></svg>'+
+    '<div style="font-size:6px;color:var(--faint);line-height:1.35">teal: swarm paper balance ('+D.st.closed+' closed trades) · gray dashed: legacy bot history, '+D.leg.closed+' trades, '+sUsd(D.leg.realized)+', not the desk</div>');
+  var swC=CL.map(function(c){return{res:num(c[3]),peak:Math.max(0,num(c[3])),tp:/profit|stage/i.test(String(c[4]))}});
+  var lgC=D.leg.tr.map(function(x){return{res:num(x[2]),peak:num(x[3]),tp:String(x[4])==="take_profit"}});
+  var useLegacy=swC.length===0,candles=useLegacy?lgC:swC,CW=170,CH=50,cTop=55,cBot=0;
+  candles.forEach(function(c){cTop=Math.max(cTop,c.peak,c.res);cBot=Math.min(cBot,c.res)});
+  function cy(v){return 4+(1-(v-cBot)/(cTop-cBot))*(CH-8)}
+  var slot=(CW-16)/Math.max(1,candles.length),cs="";
+  candles.forEach(function(c,i){var up=c.res>=0,x=i*slot+slot/2,w=slot*0.6,top=cy(Math.max(c.res,0)),bot=cy(Math.min(c.res,0)),wick=cy(Math.max(c.peak,Math.max(c.res,0)));
+    cs+='<g><line x1="'+x+'" x2="'+x+'" y1="'+wick+'" y2="'+bot+'" stroke="'+(up?"#2de0a5":"#ff4d5e")+'" stroke-width="0.7"/><rect x="'+(x-w/2)+'" y="'+top+'" width="'+w+'" height="'+Math.max(1,bot-top)+'" fill="'+(up?"#2de0a5":"#ff4d5e")+'"/>'+(c.tp?'<path d="M'+x+' '+(wick-1)+' l-2 -3.2 h4 z" fill="#ffb340"/>':"")+'</g>'});
+  var winRate=D.st.win_rate;
+  var pos=card("Live position",useLegacy?"legacy history candles":"1 candle per trade",
+    '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px"><div class="ell" style="font-size:7px;color:var(--dim)">'+(OP.length?"$"+esc(OP[0][0])+(OP[0][6]==="BNB"?" [BNB]":"")+" · "+OP.length+" open":"no open position")+'<span style="color:var(--faint)"> · '+CL.length+' closed (SOL '+pcc('sol')+' · BNB '+pcc('bsc')+')</span></div><div style="font-size:13px;font-weight:600;color:'+(lastCl?(num(lastCl[3])>=0?"var(--teal)":"var(--red)"):"var(--faint)")+'">'+(lastCl?sPct(num(lastCl[3])):"no data")+'</div></div>'+
+    '<svg viewBox="0 0 '+CW+' '+CH+'" width="100%" style="display:block;margin-top:2px"><line x1="0" x2="'+(CW-16)+'" y1="'+cy(0)+'" y2="'+cy(0)+'" stroke="#12302a" stroke-width="0.6"/>'+(cTop>=50?'<line x1="0" x2="'+(CW-16)+'" y1="'+cy(50)+'" y2="'+cy(50)+'" stroke="#2de0a5" stroke-width="0.5" stroke-dasharray="2 2" opacity="0.7"/><text x="'+(CW-14)+'" y="'+(cy(50)+2)+'" font-size="5.5" fill="#2de0a5">TP1</text>':"")+cs+'</svg>'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:3px;margin-top:2px"><span style="font-size:6px;color:var(--faint)">'+(CL.length?"closed "+CL.length+" · "+(winRate===null?"no data":winRate.toFixed(0)+"%")+" win":"swarm: no closed trades · win rate no data")+'</span>'+(lastCl?pill("last $"+lastCl[0]+" "+sPct(num(lastCl[3]))+" "+sUsd(num(lastCl[2]),0),num(lastCl[2])>=0?"var(--teal)":"var(--red)","transparent",num(lastCl[2])>=0?"var(--teal)":"var(--red)"):"")+'</div>'+
+    (useLegacy?'<div style="font-size:5.5px;color:var(--faint);margin-top:2px;line-height:1.35">candles = legacy bot history: '+D.leg.closed+' trades, '+(D.leg.win_rate===null?"no data":D.leg.win_rate.toFixed(0)+"%")+' win, wick = peak, ▲ = take profit</div>':""));
+  setHtml("row4",wal+pos);
+
+  setHtml("foot",'<div style="font-size:6px;color:var(--faint);padding:0 3px 6px;line-height:1.45">PAPER desk only: no wallet, no keys, no real trades, nothing here can trade or change anything. Live from the swarm desk logs (swarm.log, kills.log, trades.log, health.json, rugs_dodged.log), polled every 3s. Last SCOUT cycle '+esc(D.sw.upd||"no data")+' ET, '+D.sw.cycles+' cycles, dexscreener '+esc(src.dexscreener_profiles||"no data")+'. Legacy scanner (disabled): '+nf(D.scan.seen)+' pairs to '+esc(D.scan.last||"no data")+' ET. Lines, coins and kills marked new animate once and stay put; nothing replays. LIVE = last poll under 10s old and data under 60s old.</div>');
+}
+
+function tickText(){
+  var t=nowMs(),c=document.getElementById("clock");if(c)c.textContent=etClock(t);
+  var p=document.getElementById("pollTxt");if(p)p.textContent=lastOk?"last poll "+Math.round((t-lastOk)/1000)+"s ago":"waiting";
+  var b=document.getElementById("pbar");if(b){b.style.width=Math.min(100,(lastOk?(t-lastOk):LIVE_MS*2)/LIVE_MS*100).toFixed(0)+"%"}
+}
+var polling=false;
+function poll(){
+  if(polling)return;polling=true;lastTry=nowMs();
+  var ctl=new AbortController(),to=setTimeout(function(){ctl.abort()},8000);
+  fetch("data.json?_="+Date.now(),{cache:"no-store",signal:ctl.signal}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json()}).then(function(j){
+    clearTimeout(to);D=j;lastOk=nowMs();errs=0;track();render();tickText();
+  }).catch(function(){clearTimeout(to);errs++;render();tickText()}).then(function(){polling=false});
+}
+poll();setInterval(poll,POLL_MS);
+setInterval(function(){ // 1s: clock + LIVE/STALE flip; re-render only changes the DOM when something differs
+  var wasLive=html._live;var live=lastOk>0&&(nowMs()-lastOk)<LIVE_MS&&D&&(nowMs()-Date.parse(D.genIso))<=DATA_STALE_SEC*1000;
+  if(wasLive!==live){html._live=live;render()}
+  tickText();
+},1000);
+render();
+</script></body></html>
