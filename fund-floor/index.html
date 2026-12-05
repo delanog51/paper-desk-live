@@ -481,8 +481,10 @@ function updLD(){
   if(!lv.ts){h.innerHTML='<div class="empty">The always-on desk has not started yet.</div>';return}
   var st=lv.stats||{},fw=(lv.fresh&&lv.fresh.watch)||[],pos=lv.positions||[],tr=lv.trades||[],en=lv.enabled||[],ls=lv.last_cycle||{};
   $("ldSub").textContent=(lv.running?"always on · scan #"+lv.cycle:"NOT RUNNING · last scan "+ago(lv.ts))+" · paper";
-  var o='<div class="ld-head'+(lv.running?"":" off")+'"><span class="pulse"></span><div><b>'+(lv.running?"SCANNING EVERY MINUTE":"DESK OFFLINE")+'</b><small>last scan <time data-ts="'+esc(lv.ts)+'">'+ago(lv.ts)+'</time> · '+((lv.coins&&lv.coins.cex)||0)+' coins + '+fw.length+' new coins · 1m to 1d setups · data '+esc(((lv.coins&&lv.coins.data_sources)||[]).join(", "))+'</small></div></div>';
+  var o='<div class="ld-head'+(lv.running?"":" off")+'"><span class="pulse"></span><div><b>'+(lv.running?"SCANNING EVERY MINUTE":"DESK OFFLINE")+'</b><small>last scan <time data-ts="'+esc(lv.ts)+'">'+ago(lv.ts)+'</time>'+(lv.fast&&lv.fast.every_s?' · open trades re-marked every '+lv.fast.every_s+'s':'')+' · '+((lv.coins&&lv.coins.cex)||0)+' coins + '+fw.length+' new coins · 1m to 1d setups · data '+esc(((lv.coins&&lv.coins.data_sources)||[]).join(", "))+'</small></div></div>';
   o+='<div class="ld-grid"><div><span>OPEN</span><b class="num">'+pos.length+'</b></div><div><span>TRADES</span><b class="num">'+(st.trades||0)+'</b></div><div><span>WIN RATE</span><b class="num">'+(st.win_rate==null?"–":st.win_rate+"%")+'</b></div><div><span>NET P&amp;L</span><b class="num '+((st.net_pnl||0)>0?"up":(st.net_pnl||0)<0?"dn":"")+'">'+money(st.net_pnl||0,1)+'</b></div></div>';
+  var pp=D.paper||{};
+  if(pp.fees_paid!=null)o+='<div class="ld-grid" title="Costs already inside the balance and every P&amp;L above"><div><span>FEES PAID</span><b class="num">'+money(pp.fees_paid)+'</b></div><div><span>FUNDING</span><b class="num">'+money(pp.funding_paid||0)+'</b></div><div><span>SLIPPAGE</span><b class="num">'+money(pp.slippage_cost||0)+'</b></div><div><span>LIQ FEES</span><b class="num">'+money(pp.liq_fees_paid||0)+'</b></div></div>';
   o+='<div class="ld-sec">SETUPS ON ('+en.length+' of '+(lv.checks_total||0)+' setup · timeframe · coin-group checks passed after costs) · ~'+(lv.expected_trades_per_day||0)+' trades/day</div>';
   var enRow=function(e){return '<div class="ld-row"><div><b>'+esc(e.label||e.setup)+'</b> <span class="mut">'+esc(e.tf)+' · '+esc(e.key.indexOf("fresh:")===0?"new coins":(e.group==="all"?"all coins":e.group+"s"))+'</span><p>OOS '+e.oos_n+' trades · '+pct(e.oos_mean_pct,2)+'/trade net · PF '+e.oos_pf+' · win '+e.oos_win_pct+'% · ~'+(e.trades_per_day||0)+'/day'+(tightLabel(e))+'</p></div><div class="r"><span class="ld-pill">ON</span></div></div>'};
   if(en.length){o+=en.slice(0,6).map(enRow).join("");if(en.length>6)o+='<details class="ld"'+(LDopen?' open':'')+' ontoggle="LDopen=this.open"><summary>'+(en.length-6)+' more setups ON</summary>'+en.slice(6).map(enRow).join("")+'</details>'}
@@ -732,7 +734,7 @@ function updChart(){
 function updPos(){
   var p=D.paper.positions,h=$("pos");
   if(!p.length){h.innerHTML='<div class="empty">No open positions. The paper book is in cash ('+money(D.paper.cash)+').</div>';return}
-  h.innerHTML='<table class="tbl"><tr><th>POSITION</th><th class="r">QTY</th><th class="r">AVG / LAST</th><th class="r">P&amp;L</th></tr>'+p.map(function(x){return'<tr><td><b>'+esc(x.symbol)+'</b><br><span class="mut" style="font-size:10.5px">'+esc(x.idea)+' · '+money(x.value)+'</span></td><td class="r num">'+x.qty+'</td><td class="r num">'+x.avg_price.toLocaleString()+'<br><span class="mut">'+x.last_price.toLocaleString()+'</span></td><td class="r num '+(x.pnl>=0?"up":"dn")+'">'+money(x.pnl,1)+'</td></tr>'}).join("")+'</table>';
+  h.innerHTML='<table class="tbl"><tr><th>POSITION</th><th class="r">QTY</th><th class="r">AVG / LAST</th><th class="r">P&amp;L</th></tr>'+p.map(function(x){return'<tr data-pidea="'+esc(x.idea)+'"><td><b>'+esc(x.symbol)+'</b><br><span class="mut" style="font-size:10.5px">'+esc(x.idea)+' · '+money(x.value)+'</span></td><td class="r num">'+x.qty+'</td><td class="r num">'+x.avg_price.toLocaleString()+'<br><span class="mut">'+x.last_price.toLocaleString()+'</span></td><td class="r num pl '+(x.pnl>=0?"up":"dn")+'">'+money(x.pnl,1)+'</td></tr>'}).join("")+'</table>';
 }
 function updFills(){
   var f=D.paper.fills,h=$("fills");$("fillsSub").textContent=D.paper.n_fills+" total";
@@ -788,9 +790,49 @@ function updHand(){
   if(first){fresh=fresh.slice(-3)}else fresh=fresh.slice(-6);
   fresh.forEach(function(h,i){handoff(h.from,h.to,500+i*1500)});
 }
+/* ---------- live marks (t269u): open-position prices straight from the exchange every ~4 s, unrealized only ---------- */
+var LM={px:{},t:0,src:null,busy:false,fails:0},LM_EVERY=4000,LM_STALE=15000;
+function lmPos(){var lv=D&&D.live;return(lv&&lv.positions||[]).filter(function(p){return p.px_sym&&p.leverage>=2&&p.margin})}
+function lmJson(url){return fetch(url,{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+function lmOne(p){
+  var m=p.px_mult||1,sym=p.px_sym,base=sym.replace(/USDT$/,"");
+  return lmJson("https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol="+sym).then(function(d){return{bid:+d.bidPrice/m,src:"Binance"}}).catch(function(){
+    return lmJson("https://api.bybit.com/v5/market/tickers?category=linear&symbol="+sym).then(function(d){return{bid:+d.result.list[0].bid1Price/m,src:"Bybit"}})}).catch(function(){
+    return lmJson("https://www.okx.com/api/v5/market/ticker?instId="+(m===1000?"1000":m===1000000?"1000000":"")+base+"-USDT-SWAP").then(function(d){return{bid:+d.data[0].bidPx/m,src:"OKX"}})});
+}
+function lmTick(){
+  if(document.hidden||LM.busy||!D)return;var ps=lmPos();if(!ps.length){LM.px={};lmRender();return}
+  LM.busy=true;
+  Promise.all(ps.map(function(p){return lmOne(p).then(function(r){return[p.iid,r]},function(){return[p.iid,null]})})).then(function(rs){
+    var ok=0,src=null;rs.forEach(function(x){if(x[1]&&isFinite(x[1].bid)&&x[1].bid>0){LM.px[x[0]]=x[1].bid;ok++;src=x[1].src}});
+    if(ok){LM.t=Date.now();LM.src=src;LM.fails=0}else LM.fails++;LM.busy=false;lmRender()}).catch(function(){LM.busy=false;LM.fails++;lmRender()});
+}
+function lmRender(){
+  if(!D||!D.paper)return;var fresh=LM.t&&Date.now()-LM.t<LM_STALE,ps=lmPos(),delta=0,n=0;
+  var tag=$("lmTag");
+  if(!tag){var b=$("bal");if(b&&b.parentNode){tag=document.createElement("div");tag.id="lmTag";tag.style.cssText="font-size:10.5px;letter-spacing:.4px;margin-top:3px;color:#8a93a6";b.parentNode.insertBefore(tag,b.nextSibling)}}
+  ps.forEach(function(p){
+    var bid=LM.px[p.iid],row=document.querySelector('.ld-row[data-iid="'+p.iid+'"]'),prow=document.querySelector('tr[data-pidea="'+p.iid+'"]');
+    if(!fresh||!bid){return}
+    var pnl=(bid-p.entry)*p.qty,val=p.margin+pnl,pc=pnl/p.margin*100;delta+=pnl-(p.pnl||0);n++;
+    if(row){var r=row.querySelector(".r");if(r){r.innerHTML='<b class="num '+(pnl>0?"up":pnl<0?"dn":"")+'">'+money(pnl,1)+'</b><p>'+pct(pc)+' · '+money(val)+' · live</p>'}}
+    if(prow){var c=prow.querySelector("td.pl");if(c){c.textContent=money(pnl,1);c.className="r num pl "+(pnl>=0?"up":"dn")}}
+  });
+  var p0=D.paper;
+  if(fresh&&n){
+    var eq=p0.equity+delta,pn=p0.pnl+delta,pp_=(eq/p0.start_cash-1)*100,un=p0.unrealized_pnl+delta;
+    var big=$("bal");if(big){big.textContent=money(eq);big.className="big num "+(pn>0.004?"up":pn<-0.004?"dn":"")}
+    var chip=$("pnlChip");if(chip)chip.className="chip "+(pn>0.004?"up":pn<-0.004?"dn":"");var ar=$("arr");if(ar)ar.textContent=pn>0.004?"▲":pn<-0.004?"▼":"●";
+    var e1=$("pnl");if(e1)e1.textContent=money(pn,1);var e2=$("pnlp");if(e2)e2.textContent="("+pct(pp_)+")";
+    var e3=$("unreal");if(e3){e3.textContent=money(un,1);e3.className="num "+(un>0?"up":un<0?"dn":"")}
+    if(tag){tag.style.color="#2ee59d";tag.textContent="● LIVE MARK (unrealized) · "+LM.src+" bid · "+Math.max(0,Math.round((Date.now()-LM.t)/1000))+"s ago · balance = published cash + live open P&L"}
+  }else if(tag){tag.style.color="#8a93a6";tag.textContent=ps.length?(LM.fails>2?"live prices unavailable here · showing the published mark":"connecting to live prices…"):"no open trades · balance as published"}
+}
+setInterval(lmTick,LM_EVERY);setInterval(function(){if(D)lmRender()},1000);
 /* ---------- main loop ---------- */
 function apply(d){
   D=d;try{updLive();updLiveAnimPre();updHead();updBots();updHub();updLD();updFeed();updAlerts();updPipe();updChart();updPos();updFills();updRisk();updBrief();updHand();updLiveAnim();if(sheetBot)renderSheet()}catch(e){console&&console.error(e)}
+  try{lmRender();if(!LM.t||Date.now()-LM.t>LM_EVERY)lmTick()}catch(e){}
   first=false;
   if(!window._hashDone){window._hashDone=1;var m=/^#bot=([a-z-]+)/.exec(location.hash);if(m&&nodes[m[1]])openSheet(m[1])}
 }
