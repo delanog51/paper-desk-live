@@ -77,6 +77,7 @@ h2 em{font-style:normal;color:var(--dim);letter-spacing:.04em;font-weight:600;fo
 .ld-scan{font-size:11.5px;color:var(--mut);padding:3px 0;border-top:1px dashed #ffffff0d}.ld-scan:first-child{border-top:0}.ld-scan.new{animation:slide .8s ease-out}
 .ld-pill{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;border:1px solid #2ee59d55;color:var(--up);background:#2ee59d14;margin:0 4px 4px 0}
 .ld-pill.off{border-color:#ffffff22;color:var(--dim);background:transparent}
+.lev{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.04em;padding:1px 6px;border-radius:999px;border:1px solid #f5c45188;color:#f5c451;background:#f5c4511a;margin-left:6px;vertical-align:1px}
 details.ld summary{cursor:pointer;color:var(--mut);font-size:11.5px;margin-top:8px}
 /* live trade flow on the floor */
 .hub{transition:opacity .3s}.stage.tkton .hub{opacity:0}
@@ -487,7 +488,7 @@ function updLD(){
   if(en.length){o+=en.slice(0,6).map(enRow).join("");if(en.length>6)o+='<details class="ld"'+(LDopen?' open':'')+' ontoggle="LDopen=this.open"><summary>'+(en.length-6)+' more setups ON</summary>'+en.slice(6).map(enRow).join("")+'</details>'}
   else o+='<div class="ld-row"><div class="mut">No setup is positive after costs on recent data right now, so the desk waits. It re-checks every 30 min to 12 h.</div></div>';
   o+='<div class="ld-sec">OPEN POSITIONS</div>';
-  o+=pos.length?pos.map(function(p){return '<div class="ld-row" data-iid="'+esc(p.iid)+'"><div><b>'+esc(p.symbol)+'</b> <span class="mut">'+esc(p.label||p.setup)+' · '+esc(p.tf)+'</span><p>entry '+px(p.entry)+' · stop '+px(p.stop)+(p.staged?(' · TP1 '+px(p.tp1)+' (40%) · TP2 '+px(p.tp2)+' (40%) · trail 20%'):(' · TP '+px(p.tp)))+(p.trail?' · trail':'')+' · opened <time data-ts="'+esc(p.opened)+'">'+ago(p.opened)+'</time></p></div><div class="r"><b class="num '+(p.pnl>0?"up":p.pnl<0?"dn":"")+'">'+money(p.pnl,1)+'</b><p>'+pct(p.pnl_pct)+' · '+money(p.value)+'</p></div></div>'}).join(""):'<div class="ld-row"><div class="mut">No open live positions.</div></div>';
+  o+=pos.length?pos.map(function(p){return '<div class="ld-row" data-iid="'+esc(p.iid)+'"><div><b>'+esc(p.symbol)+'</b>'+(p.leverage>=2?' <span class="lev">'+p.leverage+'x</span>':'')+' <span class="mut">'+esc(p.label||p.setup)+' · '+esc(p.tf)+'</span><p>entry '+px(p.entry)+' · stop '+px(p.stop)+(p.staged?(' · TP1 '+px(p.tp1)+' (40%) · TP2 '+px(p.tp2)+' (40%) · trail 20%'):(' · TP '+px(p.tp)))+(p.trail?' · trail':'')+(p.leverage>=2&&p.liq?' · liq '+px(p.liq):'')+' · opened <time data-ts="'+esc(p.opened)+'">'+ago(p.opened)+'</time></p></div><div class="r"><b class="num '+(p.pnl>0?"up":p.pnl<0?"dn":"")+'">'+money(p.pnl,1)+'</b><p>'+pct(p.pnl_pct)+' · '+money(p.value)+'</p></div></div>'}).join(""):'<div class="ld-row"><div class="mut">No open live positions.</div></div>';
   o+='<div class="ld-sec">RECENT TRADES</div>';
   o+=tr.length?tr.slice(0,10).map(function(t){return '<div class="ld-row" data-tid="'+esc(t.iid)+'"><div><b>'+esc(t.display||t.symbol)+'</b> <span class="mut">'+esc(t.setup)+' · '+esc(t.tf)+'</span><p>'+px(t.entry)+' → '+px(t.exit)+' · '+esc(t.reason)+' · <time data-ts="'+esc(t.ts)+'">'+ago(t.ts)+'</time></p></div><div class="r"><b class="num '+(t.pnl>0?"up":t.pnl<0?"dn":"")+'">'+money(t.pnl,1)+'</b><p>'+pct(t.pnl_pct)+'</p></div></div>'}).join(""):'<div class="ld-row"><div class="mut">No closed live trades yet.</div></div>';
   o+='<div class="ld-sec">LAST SCANS</div><div>'+(lv.scans||[]).slice(0,5).map(function(s,i){return '<div class="ld-scan'+(i===0&&!first?" new":"")+'"><time data-ts="'+esc(s.ts)+'">'+ago(s.ts)+'</time> · '+esc(String(s.text).replace(/^LIVE /,""))+'</div>'}).join("")+'</div>';
@@ -541,6 +542,15 @@ function animSignal(g){
     ticket('<div class="k">ANALYST</div><div class="c">'+esc(g.symbol)+'</div><div class="l">'+esc(judgeLine(g))+'</div>'+steps(2),COL.analyst,"#a78bfa44",950)},1000);
   lq(function(){clearLit()},200);
 }
+function tpLine(p){return p.staged?('TP1 <b class="up">'+px(p.tp1)+'</b> · TP2 <b class="up">'+px(p.tp2)+'</b>'):('TP <b class="up">'+px(p.tp)+'</b>')}
+function riskLine(p){
+  var size=p.leverage>=2?('leverage <b>'+p.leverage+'x</b>, margin <b>'+money(p.margin||p.value)+'</b>, liq <b>'+px(p.liq)+'</b>'):('size <b>'+money(p.value)+'</b>');
+  return size+' · stop <b>'+px(p.stop)+'</b> · '+tpLine(p);
+}
+function chiefLine(p){
+  if(p.leverage>=2) return '<b>'+money(p.margin||p.value)+'</b> margin · <b>'+p.leverage+'x</b> · notional <b>'+money(p.notional||((p.margin||p.value)*p.leverage))+'</b> @ <b>'+px(p.entry)+'</b>';
+  return '<b>'+money(p.value)+'</b> @ <b>'+px(p.entry)+'</b>';
+}
 function animEntry(p){
   var name=p.symbol,lab=p.label||p.setup;
   lq(function(){clearLit();light("scout","spotted "+name);
@@ -551,10 +561,10 @@ function animEntry(p){
     ticket('<div class="k">QUANT</div><div class="c">'+esc(name)+'</div><div class="l">'+esc(lab)+' · '+esc(p.tf)+' · entry <b>'+px(p.entry)+'</b></div>'+steps(3),COL.quant,"#34d39944",950)},1000);
   lq(function(){handoff("quant","skeptic",0);dim("quant");light("skeptic","check passed");
     ticket('<div class="k">SKEPTIC</div><div class="c">check passed</div><div class="l">'+esc(checkLine(p))+'</div>'+steps(4),COL.skeptic,"#fb718544",950)},1000);
-  lq(function(){handoff("skeptic","risk",0);dim("skeptic");light("risk","size · SL · TP");
-    ticket('<div class="k">RISK · SIZING</div><div class="c">'+esc(name)+'</div><div class="l">size <b>'+money(p.value)+'</b> · stop <b>'+px(p.stop)+'</b> · TP <b>'+px(p.tp)+'</b></div>'+steps(5),COL.risk,"#fb923c44",950)},1000);
+  lq(function(){handoff("skeptic","risk",0);dim("skeptic");light("risk",p.leverage>=2?("leverage "+p.leverage+"x"):"size · SL · TP");
+    ticket('<div class="k">RISK · SIZING</div><div class="c">'+esc(name)+'</div><div class="l">'+riskLine(p)+'</div>'+steps(5),COL.risk,"#fb923c44",950)},1000);
   lq(function(){handoff("risk","chief-of-staff",0);dim("risk");light("chief-of-staff","approved · trade placed");ring(COL["chief-of-staff"],1100);
-    ticket('<div class="k">CHIEF OF STAFF · APPROVED</div><div class="c">BUY '+esc(name)+'</div><div class="l"><b>'+money(p.value)+'</b> @ <b>'+px(p.entry)+'</b></div><div class="l">SL <b class="dn">'+px(p.stop)+'</b> · TP <b class="up">'+px(p.tp)+'</b>'+(p.trail?' · trailing':'')+'</div><div class="l">TRADE PLACED · PAPER</div>'+steps(6),COL["chief-of-staff"],"#f5c45155",1400,"go");
+    ticket('<div class="k">CHIEF OF STAFF · APPROVED</div><div class="c">BUY '+esc(name)+(p.leverage>=2?(' · '+p.leverage+'x'):'')+'</div><div class="l">'+chiefLine(p)+'</div><div class="l">SL <b class="dn">'+px(p.stop)+'</b> · '+tpLine(p)+(p.trail?' · trailing':'')+'</div><div class="l">TRADE PLACED · PAPER</div>'+steps(6),COL["chief-of-staff"],"#f5c45155",1400,"go");
     setTimeout(function(){flashRow('.ld-row[data-iid="'+p.iid+'"]');clearLit()},1600)},1800);
 }
 function flyTo(fromEl,toEl,col,n,cb){
@@ -569,7 +579,7 @@ function animExit(t){
   var up=t.pnl>=0,col=up?"#2ee59d":"#ff5d73",gl=up?"#2ee59d66":"#ff5d7366";
   var why=String(t.reason||"exit");
   lq(function(){clearLit();holdHead=true;light("risk",why);
-    ticket('<div class="k">RISK · '+esc(why.toUpperCase())+'</div><div class="c">'+esc(t.display||t.symbol)+'</div><div class="l">'+px(t.entry)+' → '+px(t.exit)+' · '+esc(t.setup||"")+' '+esc(t.tf||"")+'</div><div class="pn">'+money(t.pnl,1)+'</div><div class="l">'+pct(t.pnl_pct)+'</div>',col,gl,950)},1000);
+    ticket('<div class="k">RISK · '+esc(why.toUpperCase())+'</div><div class="c">'+esc(t.display||t.symbol)+(t.leverage>=2?(' · '+t.leverage+'x'):'')+'</div><div class="l">'+px(t.entry)+' → '+px(t.exit)+' · '+esc(t.setup||"")+' '+esc(t.tf||"")+'</div><div class="pn">'+money(t.pnl,1)+'</div><div class="l">'+pct(t.pnl_pct)+'</div>',col,gl,950)},1000);
   lq(function(){handoff("risk","chief-of-staff",0);dim("risk");light("chief-of-staff","booked to P&L");
     ticket('<div class="k">CHIEF OF STAFF</div><div class="c">'+esc(t.display||t.symbol)+' closed</div><div class="pn">'+money(t.pnl,1)+'</div><div class="l">booking into the paper balance</div>',col,gl,1200);
     setTimeout(function(){
