@@ -59,6 +59,21 @@ h2 em{font-style:normal;color:var(--dim);letter-spacing:.04em;font-weight:600;fo
 .hub b{display:block;font-size:10px;letter-spacing:.16em;color:var(--mut)}.hub span{display:block;font-size:11.5px;color:var(--tx);margin-top:3px;line-height:1.25}.hub i{display:block;font-style:normal;font-size:10.5px;color:var(--dim);margin-top:2px}
 .hub.progress b{color:var(--amb);letter-spacing:.12em;animation:hubPulse 1.8s ease-in-out infinite}
 .hub.progress i{color:var(--amb)}
+.hub.liveon b{color:var(--up);letter-spacing:.12em;animation:hubPulse 1.6s ease-in-out infinite}.hub.liveon i{color:var(--up)}
+.hub .hb{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:5px;vertical-align:1px;animation:ping 1.8s infinite}
+.ld-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}.ld-head .pulse{position:relative;width:14px;height:14px;border-radius:50%;background:var(--up);box-shadow:0 0 12px #2ee59d88}
+.ld-head .pulse:after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--up);animation:pulse 1.6s ease-out infinite}
+.ld-head.off .pulse{background:var(--dn);box-shadow:none}.ld-head.off .pulse:after{display:none}
+.ld-head b{font-size:13px;letter-spacing:.06em}.ld-head small{display:block;color:var(--mut);font-size:11px}
+.ld-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}.ld-grid div{background:#ffffff08;border:1px solid #ffffff10;border-radius:12px;padding:7px 6px;text-align:center}
+.ld-grid span{display:block;font-size:9.5px;letter-spacing:.1em;color:var(--mut);font-weight:700}.ld-grid b{font-size:15px}
+.ld-sec{font-size:10.5px;letter-spacing:.14em;color:var(--mut);font-weight:700;margin:10px 0 5px}
+.ld-row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #ffffff0d;font-size:12.5px}.ld-row:first-of-type{border-top:0}
+.ld-row p{margin:2px 0 0;color:var(--mut);font-size:11px}.ld-row .r{text-align:right;white-space:nowrap}
+.ld-scan{font-size:11.5px;color:var(--mut);padding:3px 0;border-top:1px dashed #ffffff0d}.ld-scan:first-child{border-top:0}.ld-scan.new{animation:slide .8s ease-out}
+.ld-pill{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;border:1px solid #2ee59d55;color:var(--up);background:#2ee59d14;margin:0 4px 4px 0}
+.ld-pill.off{border-color:#ffffff22;color:var(--dim);background:transparent}
+details.ld summary{cursor:pointer;color:var(--mut);font-size:11.5px;margin-top:8px}
 @keyframes hubPulse{0%,100%{opacity:1}50%{opacity:.55}}
 .node{position:absolute;width:104px;transform:translate(-50%,-50%);text-align:center;cursor:pointer;z-index:3;--c:#888}
 .av{position:relative;width:64px;height:64px;margin:0 auto;animation:float 4.4s ease-in-out infinite}
@@ -180,6 +195,11 @@ h2 em{font-style:normal;color:var(--dim);letter-spacing:.04em;font-weight:600;fo
       <canvas id="cv"></canvas>
       <div class="hub" id="hub"><b>NEXT</b><span id="hubNext">…</span><i id="hubIn"></i></div>
     </div>
+  </section>
+
+  <section>
+    <h2>LIVE DESK <em id="ldSub">always on · paper</em></h2>
+    <div class="card" id="ld"><div class="empty">Loading…</div></div>
   </section>
 
   <section>
@@ -343,7 +363,7 @@ function ideaIds(text,idea){
   return out;
 }
 function runState(){
-  var ev=(D.activity||[]).slice().reverse(), now=Date.now(), recent=false, lastStart={}, pending=null;
+  var ev=(D.activity||[]).filter(function(e){return e&&!e.live}).reverse(), now=Date.now(), recent=false, lastStart={}, pending=null;
   ev.forEach(function(e){
     if(!e||!e.ts)return;
     if(now-Date.parse(e.ts)<=30*60*1000)recent=true;
@@ -375,7 +395,7 @@ function runState(){
   if(working.length)return {inProgress:true,pending:pending,label:(working[0].name||working[0].id)+" is working",sub:working[0].task||("started "+ago(working[0].since)),working:working};
   if(pending)return {inProgress:true,pending:pending,label:"waiting on "+nameOf(pending.to)+(pending.ideasLabel?": "+pending.ideasLabel:""),sub:(pending.from?"from "+nameOf(pending.from)+" · ":"")+ago(pending.ts),working:working};
   if(recent){
-    var last=(D.activity&&D.activity[0])||null;
+    var last=(D.activity||[]).filter(function(e){return !e.live})[0]||null;
     return {inProgress:true,pending:null,label:"between steps",sub:last?(nameOf(last.bot)+" · "+ago(last.ts)):"recent activity",working:working};
   }
   return {inProgress:false,pending:null,working:working};
@@ -389,7 +409,16 @@ function nextSlot(){
   return best;
 }
 function updHub(){
-  var hub=$("hub"),r=runState();
+  var hub=$("hub"),r=runState(),lv=D.live||{};
+  hub.classList.remove("liveon");
+  if(lv.running){
+    hub.classList.remove("progress");hub.classList.add("liveon");
+    var fw=(lv.fresh&&lv.fresh.watch)?lv.fresh.watch.length:0,np=(lv.positions||[]).length,ls=lv.last_cycle||{};
+    hub.querySelector("b").innerHTML='<span class="hb"></span>ALWAYS ON';
+    $("hubNext").textContent="scanning "+((lv.coins&&lv.coins.cex)||0)+" coins"+(fw?" + "+fw+" new":"")+" every minute";
+    $("hubIn").textContent="scan "+ago(lv.ts)+" · "+np+" open"+(r.inProgress?" · research: "+r.label:"");
+    return;
+  }
   if(r.inProgress){
     hub.classList.add("progress");
     hub.querySelector("b").textContent="RUN IN PROGRESS";
@@ -400,6 +429,28 @@ function updHub(){
     hub.querySelector("b").textContent="NEXT";
     var s=nextSlot();$("hubNext").textContent=s.t+" ET · "+s.l;var d=s.d;$("hubIn").textContent="in "+(d>=60?Math.floor(d/60)+"h "+(d%60)+"m":d+"m");
   }
+}
+/* ---------- live desk (always-on paper trading) ---------- */
+function px(v){if(v==null)return"–";v=+v;return v>=100?v.toFixed(2):v>=1?v.toFixed(4):v.toPrecision(4)}
+function updLD(){
+  var lv=D.live||{},h=$("ld");
+  if(!lv.ts){h.innerHTML='<div class="empty">The always-on desk has not started yet.</div>';return}
+  var st=lv.stats||{},fw=(lv.fresh&&lv.fresh.watch)||[],pos=lv.positions||[],tr=lv.trades||[],en=lv.enabled||[],ls=lv.last_cycle||{};
+  $("ldSub").textContent=(lv.running?"always on · scan #"+lv.cycle:"NOT RUNNING · last scan "+ago(lv.ts))+" · paper";
+  var o='<div class="ld-head'+(lv.running?"":" off")+'"><span class="pulse"></span><div><b>'+(lv.running?"SCANNING EVERY MINUTE":"DESK OFFLINE")+'</b><small>last scan <time data-ts="'+esc(lv.ts)+'">'+ago(lv.ts)+'</time> · '+((lv.coins&&lv.coins.cex)||0)+' coins + '+fw.length+' new coins · 1m to 1d setups · data '+esc(((lv.coins&&lv.coins.data_sources)||[]).join(", "))+'</small></div></div>';
+  o+='<div class="ld-grid"><div><span>OPEN</span><b class="num">'+pos.length+'</b></div><div><span>TRADES</span><b class="num">'+(st.trades||0)+'</b></div><div><span>WIN RATE</span><b class="num">'+(st.win_rate==null?"–":st.win_rate+"%")+'</b></div><div><span>NET P&amp;L</span><b class="num '+((st.net_pnl||0)>0?"up":(st.net_pnl||0)<0?"dn":"")+'">'+money(st.net_pnl||0,1)+'</b></div></div>';
+  o+='<div class="ld-sec">SETUPS ON ('+en.length+' of '+(lv.checks_total||0)+' passed the check after costs)</div>';
+  if(en.length)o+=en.map(function(e){return '<div class="ld-row"><div><b>'+esc(e.label||e.setup)+'</b> <span class="mut">'+esc(e.tf)+(e.key.indexOf("fresh:")===0?" · new coins":"")+'</span><p>OOS '+e.oos_n+' trades · '+pct(e.oos_mean_pct,2)+'/trade net · PF '+e.oos_pf+' · win '+e.oos_win_pct+'%</p></div><div class="r"><span class="ld-pill">ON</span></div></div>'}).join("");
+  else o+='<div class="ld-row"><div class="mut">No setup is positive after costs on recent data right now, so the desk waits. It re-checks every 20 min to 12 h.</div></div>';
+  o+='<div class="ld-sec">OPEN POSITIONS</div>';
+  o+=pos.length?pos.map(function(p){return '<div class="ld-row"><div><b>'+esc(p.symbol)+'</b> <span class="mut">'+esc(p.label||p.setup)+' · '+esc(p.tf)+'</span><p>entry '+px(p.entry)+' · stop '+px(p.stop)+' · TP '+px(p.tp)+(p.trail?' · trail':'')+' · opened <time data-ts="'+esc(p.opened)+'">'+ago(p.opened)+'</time></p></div><div class="r"><b class="num '+(p.pnl>0?"up":p.pnl<0?"dn":"")+'">'+money(p.pnl,1)+'</b><p>'+pct(p.pnl_pct)+' · '+money(p.value)+'</p></div></div>'}).join(""):'<div class="ld-row"><div class="mut">No open live positions.</div></div>';
+  o+='<div class="ld-sec">RECENT TRADES</div>';
+  o+=tr.length?tr.slice(0,10).map(function(t){return '<div class="ld-row"><div><b>'+esc(t.display||t.symbol)+'</b> <span class="mut">'+esc(t.setup)+' · '+esc(t.tf)+'</span><p>'+px(t.entry)+' → '+px(t.exit)+' · '+esc(t.reason)+' · <time data-ts="'+esc(t.ts)+'">'+ago(t.ts)+'</time></p></div><div class="r"><b class="num '+(t.pnl>0?"up":t.pnl<0?"dn":"")+'">'+money(t.pnl,1)+'</b><p>'+pct(t.pnl_pct)+'</p></div></div>'}).join(""):'<div class="ld-row"><div class="mut">No closed live trades yet.</div></div>';
+  o+='<div class="ld-sec">LAST SCANS</div><div>'+(lv.scans||[]).slice(0,5).map(function(s,i){return '<div class="ld-scan'+(i===0&&!first?" new":"")+'"><time data-ts="'+esc(s.ts)+'">'+ago(s.ts)+'</time> · '+esc(String(s.text).replace(/^LIVE /,""))+'</div>'}).join("")+'</div>';
+  if(fw.length)o+='<div class="ld-sec">NEW COINS ON WATCH (passed GUARD)</div>'+fw.map(function(w){return '<span class="ld-pill" title="'+esc(w.guard_reason||"")+'">'+esc(w.ticker)+' · '+esc((w.chain||"").toUpperCase())+' · '+w.age_d+'d</span>'}).join("");
+  var off=(lv.checks||[]).filter(function(c){return !c.enabled});
+  if(off.length)o+='<details class="ld"><summary>'+off.length+' setups off (failed the check after costs)</summary>'+off.slice(0,40).map(function(c){return '<div class="ld-row"><div><b>'+esc(c.key.replace("|"," · "))+'</b><p>'+esc(c.reason||"")+'</p></div><div class="r num">'+(c.oos_n||0)+' tr · '+pct(c.oos_mean_pct||0,2)+'</div></div>'}).join("")+'</details>';
+  h.innerHTML=o;
 }
 /* ---------- header ---------- */
 function updHead(){
@@ -422,7 +473,7 @@ function updLive(){
 /* ---------- feed ---------- */
 var KIND={start:"START",done:"DONE",did:"",handoff:"HANDOFF"};
 function feedRow(e,isNew){
-  var c=COL[e.bot]||"#888",tag=KIND[e.kind]?'<span class="tag '+e.kind+'">'+KIND[e.kind]+'</span>':"";
+  var c=COL[e.bot]||"#888",tag=KIND[e.kind]?'<span class="tag '+e.kind+'">'+KIND[e.kind]+'</span>':(e.live?'<span class="tag done">LIVE</span>':"");
   return '<div class="row'+(isNew?" new":"")+'" data-id="'+esc(e.id)+'" style="--c:'+c+'"><div class="badge">'+SHORT[e.bot]+'</div><div class="t"><b>'+esc(nameOf(e.bot))+'</b>'+tag+(e.to?' <span class="mut">→ '+esc(nameOf(e.to))+'</span>':'')+'<p>'+esc(e.text)+'</p></div><time data-ts="'+esc(e.ts)+'">'+ago(e.ts)+'</time></div>'
 }
 function updFeed(){
@@ -558,7 +609,7 @@ function updHand(){
 }
 /* ---------- main loop ---------- */
 function apply(d){
-  D=d;try{updLive();updHead();updBots();updHub();updFeed();updAlerts();updPipe();updChart();updPos();updFills();updRisk();updBrief();updHand();if(sheetBot)renderSheet()}catch(e){console&&console.error(e)}
+  D=d;try{updLive();updHead();updBots();updHub();updLD();updFeed();updAlerts();updPipe();updChart();updPos();updFills();updRisk();updBrief();updHand();if(sheetBot)renderSheet()}catch(e){console&&console.error(e)}
   first=false;
   if(!window._hashDone){window._hashDone=1;var m=/^#bot=([a-z-]+)/.exec(location.hash);if(m&&nodes[m[1]])openSheet(m[1])}
 }
