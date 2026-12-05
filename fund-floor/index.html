@@ -55,8 +55,11 @@ h2 em{font-style:normal;color:var(--dim);letter-spacing:.04em;font-weight:600;fo
 .edge{stroke:#2a3a5e;stroke-width:1.4;fill:none;vector-effect:non-scaling-stroke;stroke-dasharray:3 6}
 .edge.hot{stroke:var(--c,#5aa9ff);stroke-width:2;animation:march 1s linear infinite;filter:drop-shadow(0 0 4px var(--c,#5aa9ff))}
 @keyframes march{to{stroke-dashoffset:-18}}
-.hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:112px;text-align:center;pointer-events:none}
+.hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:128px;text-align:center;pointer-events:none}
 .hub b{display:block;font-size:10px;letter-spacing:.16em;color:var(--mut)}.hub span{display:block;font-size:11.5px;color:var(--tx);margin-top:3px;line-height:1.25}.hub i{display:block;font-style:normal;font-size:10.5px;color:var(--dim);margin-top:2px}
+.hub.progress b{color:var(--amb);letter-spacing:.12em;animation:hubPulse 1.8s ease-in-out infinite}
+.hub.progress i{color:var(--amb)}
+@keyframes hubPulse{0%,100%{opacity:1}50%{opacity:.55}}
 .node{position:absolute;width:104px;transform:translate(-50%,-50%);text-align:center;cursor:pointer;z-index:3;--c:#888}
 .av{position:relative;width:64px;height:64px;margin:0 auto;animation:float 4.4s ease-in-out infinite}
 .node:nth-child(odd) .av{animation-delay:-1.7s}.node:nth-child(3n) .av{animation-delay:-3s}
@@ -318,8 +321,64 @@ function updBots(){
     if(b.status==="working"){hot[b.id]=1}
   });
   ORDER.forEach(function(id,i){var ed=document.getElementById("e-"+id),nx=ORDER[(i+1)%6];var on=hot[id]||hot[nx];if(ed){ed.classList.toggle("hot",!!on);if(on)ed.style.setProperty("--c",COL[hot[id]?id:nx])}});
+  var rs=runState();
   var w=D.bots.filter(function(b){return b.status==="working"}).length;
-  $("floorSub").textContent=w?(w+" working now · tap a bot"):"nobody working right now · tap a bot";
+  $("floorSub").textContent=w?(w+" working now · tap a bot"):(rs.pending?"between steps · tap a bot":"nobody working right now · tap a bot");
+}
+function compactIds(ids){
+  if(!ids||!ids.length)return "";
+  var w=0,nums=[];
+  ids.forEach(function(x){var m=/^H-(\d+)$/.exec(x);if(!m)return;var n=parseInt(m[1],10);if(nums.indexOf(n)<0)nums.push(n);w=Math.max(w,m[1].length)});
+  if(!nums.length)return ids.join(", ");
+  nums.sort(function(a,b){return a-b});
+  function pad(n){var s=String(n);while(s.length<w)s="0"+s;return "H-"+s}
+  var parts=[],i=0;
+  while(i<nums.length){var j=i;while(j+1<nums.length&&nums[j+1]===nums[j]+1)j++;parts.push(j>i?pad(nums[i])+".."+pad(nums[j]):pad(nums[i]));i=j+1}
+  return parts.join(", ");
+}
+function ideaIds(text,idea){
+  var out=[],s=String(text||""),m,re=/H-\d+/g;
+  while((m=re.exec(s)))if(out.indexOf(m[0])<0)out.push(m[0]);
+  if(idea&&out.indexOf(idea)<0)out.push(idea);
+  return out;
+}
+function runState(){
+  var ev=(D.activity||[]).slice().reverse(), now=Date.now(), recent=false, lastStart={}, pending=null;
+  ev.forEach(function(e){
+    if(!e||!e.ts)return;
+    if(now-Date.parse(e.ts)<=30*60*1000)recent=true;
+    if(e.kind==="start")lastStart[e.bot]=e.ts;
+  });
+  ev.forEach(function(e){
+    if(e.kind==="done"&&e.to){
+      var ls=lastStart[e.to];
+      if(!ls||Date.parse(ls)<Date.parse(e.ts))pending={to:e.to,from:e.bot,text:e.text,ts:e.ts,ideas:ideaIds(e.text,e.idea)};
+    }
+  });
+  // Fall back to the server snapshot if the last-80 activity window dropped the pending done
+  if(!pending&&D.run&&D.run.pending){
+    var p=D.run.pending,ls=lastStart[p.to];
+    if(!ls||Date.parse(ls)<Date.parse(p.ts))pending={to:p.to,from:p.from,text:p.text,ts:p.ts,ideas:p.ideas||[]};
+  }
+  if(pending){
+    ev.forEach(function(e){
+      if(e.to===pending.to){
+        var ls=lastStart[pending.to];
+        if(!ls||Date.parse(e.ts)>Date.parse(ls))ideaIds(e.text,e.idea).forEach(function(id){if(pending.ideas.indexOf(id)<0)pending.ideas.push(id)});
+      }
+    });
+    pending.ideasLabel=compactIds(pending.ideas);
+  }
+  var working=(D.bots||[]).filter(function(b){return b.status==="working"});
+  if(D.generated_at&&now-Date.parse(D.generated_at)<=30*60*1000&&D.run&&D.run.recent)recent=true;
+  var inProgress=working.length>0||!!pending||recent;
+  if(working.length)return {inProgress:true,pending:pending,label:(working[0].name||working[0].id)+" is working",sub:working[0].task||("started "+ago(working[0].since)),working:working};
+  if(pending)return {inProgress:true,pending:pending,label:"waiting on "+nameOf(pending.to)+(pending.ideasLabel?": "+pending.ideasLabel:""),sub:(pending.from?"from "+nameOf(pending.from)+" · ":"")+ago(pending.ts),working:working};
+  if(recent){
+    var last=(D.activity&&D.activity[0])||null;
+    return {inProgress:true,pending:null,label:"between steps",sub:last?(nameOf(last.bot)+" · "+ago(last.ts)):"recent activity",working:working};
+  }
+  return {inProgress:false,pending:null,working:working};
 }
 function nextSlot(){
   var p=new Intl.DateTimeFormat("en-US",{timeZone:"America/Toronto",hour:"numeric",minute:"numeric",weekday:"short",hour12:false}).formatToParts(new Date()),g={};p.forEach(function(x){g[x.type]=x.value});
@@ -329,7 +388,19 @@ function nextSlot(){
     if(best===null||d<best.d)best={d:d,l:s[2],t:("0"+s[0]).slice(-2)+":"+("0"+s[1]).slice(-2)}});
   return best;
 }
-function updHub(){var s=nextSlot();$("hubNext").textContent=s.t+" ET · "+s.l;var d=s.d;$("hubIn").textContent="in "+(d>=60?Math.floor(d/60)+"h "+(d%60)+"m":d+"m")}
+function updHub(){
+  var hub=$("hub"),r=runState();
+  if(r.inProgress){
+    hub.classList.add("progress");
+    hub.querySelector("b").textContent="RUN IN PROGRESS";
+    $("hubNext").textContent=r.label;
+    $("hubIn").textContent=r.sub||"";
+  }else{
+    hub.classList.remove("progress");
+    hub.querySelector("b").textContent="NEXT";
+    var s=nextSlot();$("hubNext").textContent=s.t+" ET · "+s.l;var d=s.d;$("hubIn").textContent="in "+(d>=60?Math.floor(d/60)+"h "+(d%60)+"m":d+"m");
+  }
+}
 /* ---------- header ---------- */
 function updHead(){
   var p=D.paper,big=$("bal");el0();
