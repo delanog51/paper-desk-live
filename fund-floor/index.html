@@ -251,6 +251,10 @@ details.ld summary{cursor:pointer;color:var(--mut);font-size:11.5px;margin-top:8
   </section>
 
   <section>
+    <h2>LIVE WALLET <em id="lwSub">Hyperliquid · follows this desk</em></h2>
+    <div class="card" id="lw"><div class="empty">Loading…</div></div>
+  </section>
+  <section>
     <h2>OPEN POSITIONS</h2>
     <div class="card" id="pos"></div>
   </section>
@@ -831,13 +835,13 @@ function lmRender(){
 setInterval(lmTick,LM_EVERY);setInterval(function(){if(D)lmRender()},1000);
 /* ---------- main loop ---------- */
 function apply(d){
-  D=d;try{updLive();updLiveAnimPre();updHead();updBots();updHub();updLD();updFeed();updAlerts();updPipe();updChart();updPos();updFills();updRisk();updBrief();updHand();updLiveAnim();if(sheetBot)renderSheet()}catch(e){console&&console.error(e)}
+  D=d; window.D=d;try{updLive();updLiveAnimPre();updHead();updBots();updHub();updLD();updFeed();updAlerts();updPipe();updChart();updPos();updFills();updRisk();updBrief();updHand();updLiveAnim();if(sheetBot)renderSheet()}catch(e){console&&console.error(e)}
   try{lmRender();if(!LM.t||Date.now()-LM.t>LM_EVERY)lmTick()}catch(e){}
   first=false;
   if(!window._hashDone){window._hashDone=1;var m=/^#bot=([a-z-]+)/.exec(location.hash);if(m&&nodes[m[1]])openSheet(m[1])}
 }
 function poll(){
-  if(document.hidden)return;
+  if(document.hidden && D)return;
   fetch(DATA_URL+"?_="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(d){fetchFail=0;lastOK=Date.now();if(!D||d.generated_at!==D.generated_at||first)apply(d);else updLive()}).catch(function(){fetchFail++;updLive()});
 }
 setInterval(poll,POLL_MS);
@@ -860,6 +864,44 @@ buildStage();
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){setTimeout(go,200)});else setTimeout(go,300);
 })();
 
+})();
+</script>
+<script>
+/* t285u LIVE WALLET: public Hyperliquid data by address (balance, open trades, live price, P&L), next to each paper twin. */
+(function(){
+var HL="https://api.hyperliquid.xyz/info", W=null, ST=null, MIDS={}, FILLS=[], LT=0;
+function q(b){return fetch(HL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json()})}
+function e(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function u(x){return x==null||isNaN(x)?"-":(x<0?"-$":"$")+Math.abs(+x).toFixed(2)}
+function p5(x){return x==null||isNaN(x)?"-":(+x).toPrecision(5)}
+function base(sym){var b=String(sym||"").split("-")[0];return b}
+function twin(coin){try{var ps=(window.D&&D.paper&&D.paper.positions)||{};for(var k in ps){var b=base(ps[k].symbol);if(b===coin||"k"+b===coin)return ps[k]}}catch(x){}return null}
+function render(){
+  var el=document.getElementById("lw"); if(!el)return;
+  if(!W||!W.connected){el.innerHTML='<div class="empty">Wallet not connected yet — run new-wallet on your PC</div>';return}
+  var h='<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><img alt="deposit QR" width="96" height="96" style="background:#fff;border-radius:10px;padding:4px" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data='+encodeURIComponent(W.address)+'">'+
+    '<div style="flex:1;min-width:180px"><div style="color:var(--mut);font-size:11px">DEPOSIT ADDRESS (USDC + a little ETH on Arbitrum One, 6 USDC minimum)</div><div style="font-family:monospace;word-break:break-all">'+e(W.address)+'</div>'+
+    (W.pc_url?'<a href="'+e(W.pc_url)+'" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px;color:var(--blue)">Withdraw / pause → your PC page (PIN)</a>':'<div style="color:var(--dim);font-size:12px;margin-top:6px">Withdraw: open your PC page on Tailscale (port 8443)</div>')+'</div></div>';
+  if(!ST){el.innerHTML=h+'<div class="empty">reading Hyperliquid…</div>';return}
+  var ms=ST.marginSummary||{}, eq=+ms.accountValue||0, wd=+ST.withdrawable||0, pos=(ST.assetPositions||[]).map(function(a){return a.position});
+  h+='<div class="cc" style="margin-top:10px"><div><span>BALANCE</span><b>'+u(eq)+'</b></div><div><span>FREE</span><b>'+u(wd)+'</b></div><div><span>OPEN P&amp;L</span><b>'+u(pos.reduce(function(a,p){return a+(+p.unrealizedPnl||0)},0))+'</b></div></div>';
+  if(!pos.length)h+='<div class="empty">No live trades open.</div>';
+  else{h+='<table style="width:100%;font-size:12px;margin-top:8px"><tr style="color:var(--mut)"><td>Coin</td><td>Live: size · entry · price</td><td>P&amp;L</td><td>Paper twin</td></tr>';
+    pos.forEach(function(p){var m=+MIDS[p.coin]||0, sz=+p.szi, en=+p.entryPx, pl=m?(m-en)*sz:+p.unrealizedPnl, t=twin(p.coin);
+      h+='<tr><td><b>'+e(p.coin)+'</b> '+e((p.leverage||{}).value)+'x</td><td>'+e(sz)+' · '+p5(en)+' · '+p5(m)+'</td><td style="color:'+(pl>=0?"var(--up)":"var(--dn)")+'">'+u(pl)+' ('+(en?(((m-en)/en)*100*(sz<0?-1:1)*((p.leverage||{}).value||1)).toFixed(1):"-")+'%)</td><td>'+(t?(p5(t.avg_price)+' → '+p5(t.last_price)+' · stop '+p5((t.live||{}).stop)):'<span style="color:var(--dim)">closed / not on desk</span>')+'</td></tr>'});
+    h+='</table>'}
+  if(FILLS.length)h+='<div style="color:var(--mut);font-size:11px;margin-top:8px">LAST LIVE FILLS</div>'+FILLS.slice(0,6).map(function(f){return '<div style="font-size:12px">'+new Date(f.time).toLocaleTimeString("en-US",{timeZone:"America/Toronto"})+' '+e(f.dir)+' '+e(f.coin)+' '+e(f.sz)+' @ '+p5(f.px)+(+f.closedPnl?' · '+u(+f.closedPnl):'')+'</div>'}).join("");
+  el.innerHTML=h+'<div style="color:var(--dim);font-size:11px;margin-top:6px">Live data straight from Hyperliquid every 3 s. DRY RUN / LIVE status is on your PC page.</div>';
+}
+function tick(){
+  if(!window.D) return;
+  W=window.D.live_wallet||null; render();
+  if(!W||!W.connected)return;
+  Promise.all([q({type:"clearinghouseState",user:W.address}),q({type:"allMids"})]).then(function(r){ST=r[0];MIDS=r[1]||{};render()}).catch(function(){});
+  if(Date.now()-LT>30000){LT=Date.now();q({type:"userFills",user:W.address}).then(function(f){FILLS=(f||[]).slice(0,10);render()}).catch(function(){})}
+}
+function waitD(){ if(window.D) tick(); else setTimeout(waitD,200); }
+setInterval(tick,3000); waitD();
 })();
 </script>
 </body>
